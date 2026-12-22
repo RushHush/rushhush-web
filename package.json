@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "livekit-client": "^2.26.3",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "zustand": "^5.0.0"

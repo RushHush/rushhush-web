@@ -17,7 +17,7 @@ export interface TransportJoinOptions {
 
 /**
  * Pluggable media transport contract shared by:
- * - SfuTransport (LiveKit SFU, used on Web / Desktop / Mobile)
+ * - SfuTransport (Embedded Pion WebRTC SFU, used on Web / Desktop / Mobile)
  * - EasyTierP2PTransport (Opus-over-EasyTier userspace, Desktop / Mobile)
  */
 export interface TransportAdapter {

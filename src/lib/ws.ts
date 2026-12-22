@@ -1,3 +1,5 @@
+import { getServerBaseUrl } from './api';
+import { isDesktopRuntime } from './desktopBridge';
 import type { WsEnvelope } from './protocol';
 
 export class SignalingClient {
@@ -44,17 +46,21 @@ export class SignalingClient {
   private openSocket() {
     const token = this.getToken();
     if (!token || this.closedManually) return;
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+    const base = getServerBaseUrl();
+    const wsUrl = base
+      ? `${base.replace(/^http/i, 'ws')}/ws`
+      : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}/ws`;
+    const ws = new WebSocket(wsUrl);
     this.ws = ws;
 
     ws.onopen = () => {
       this.retryMs = 500;
+      const desktop = isDesktopRuntime();
       this.send('auth.hello', {
         accessToken: token,
-        platform: 'web',
-        supportsEasyTierP2p: false,
-        privacyRelayOnly: true,
+        platform: desktop ? 'desktop' : 'web',
+        supportsEasyTierP2p: desktop,
+        privacyRelayOnly: !desktop,
       });
       this.onStatus(true);
       this.pingTimer = window.setInterval(() => {
