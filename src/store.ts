@@ -487,7 +487,11 @@ function handleWsEvent(
       });
       if (target === 'sfu' && rtc) {
         const t = ensureSfu(get, set);
-        void t.join({ channelId: chId, rtc, privacyRelayOnly: get().privacyRelayOnly }).then(() => stopDesktopMesh());
+        if (t.getChannelId() === chId) {
+          void stopDesktopMesh();
+        } else {
+          void t.join({ channelId: chId, rtc, privacyRelayOnly: get().privacyRelayOnly }).then(() => stopDesktopMesh());
+        }
       }
       break;
     }

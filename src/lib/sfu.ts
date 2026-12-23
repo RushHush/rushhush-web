@@ -53,6 +53,7 @@ export class SfuTransport implements TransportAdapter {
   private elements = new Map<string, HTMLAudioElement>();
   private pendingCandidates: RTCIceCandidateInit[] = [];
   private remoteDescSet = false;
+  private sigQueue: Promise<void> = Promise.resolve();
   private muted = false;
   private deafened = false;
   private outputVolume = 100;
@@ -232,11 +233,22 @@ export class SfuTransport implements TransportAdapter {
     this.callbacks.onLocalLevel?.(0);
   }
 
+  getChannelId(): string | null {
+    return this.channelId;
+  }
+
+  private enqueueSignal(task: () => Promise<void>): Promise<void> {
+    const run = this.sigQueue.then(task, task);
+    this.sigQueue = run.catch(() => undefined);
+    return run;
+  }
+
   async join(options: TransportJoinOptions): Promise<void> {
     await this.leave();
     this.channelId = options.channelId;
     this.remoteDescSet = false;
     this.pendingCandidates = [];
+    this.sigQueue = Promise.resolve();
 
     const pc = new RTCPeerConnection({
       iceServers: options.rtc?.iceServers ?? [],
@@ -301,35 +313,41 @@ export class SfuTransport implements TransportAdapter {
     });
   }
 
-  async handleAnswer(channelId: string, sdp: string): Promise<void> {
-    if (!this.pc || this.channelId !== channelId) return;
-    await this.pc.setRemoteDescription({ type: 'answer', sdp });
-    this.remoteDescSet = true;
-    await this.flushCandidates();
-    void this.applySenderBitrate(this.dsp.audioProfile);
-  }
-
-  async handleServerOffer(channelId: string, sdp: string): Promise<void> {
-    if (!this.pc || this.channelId !== channelId) return;
-    await this.pc.setRemoteDescription({ type: 'offer', sdp });
-    this.remoteDescSet = true;
-    await this.flushCandidates();
-    const answer = await this.pc.createAnswer();
-    const munged = tuneOpusSdp(answer.sdp || '', this.dsp.audioProfile);
-    await this.pc.setLocalDescription({ type: 'answer', sdp: munged });
-    this.callbacks.sendSignal?.('sfu.answer', {
-      channelId,
-      sdp: munged,
+  handleAnswer(channelId: string, sdp: string): Promise<void> {
+    return this.enqueueSignal(async () => {
+      if (!this.pc || this.channelId !== channelId) return;
+      await this.pc.setRemoteDescription({ type: 'answer', sdp });
+      this.remoteDescSet = true;
+      await this.flushCandidates();
+      void this.applySenderBitrate(this.dsp.audioProfile);
     });
   }
 
-  async handleCandidate(channelId: string, candidate: RTCIceCandidateInit): Promise<void> {
-    if (!this.pc || this.channelId !== channelId || !candidate?.candidate) return;
-    if (!this.remoteDescSet) {
-      this.pendingCandidates.push(candidate);
-      return;
-    }
-    await this.pc.addIceCandidate(candidate).catch(() => undefined);
+  handleServerOffer(channelId: string, sdp: string): Promise<void> {
+    return this.enqueueSignal(async () => {
+      if (!this.pc || this.channelId !== channelId) return;
+      await this.pc.setRemoteDescription({ type: 'offer', sdp });
+      this.remoteDescSet = true;
+      await this.flushCandidates();
+      const answer = await this.pc.createAnswer();
+      const munged = tuneOpusSdp(answer.sdp || '', this.dsp.audioProfile);
+      await this.pc.setLocalDescription({ type: 'answer', sdp: munged });
+      this.callbacks.sendSignal?.('sfu.answer', {
+        channelId,
+        sdp: munged,
+      });
+    });
+  }
+
+  handleCandidate(channelId: string, candidate: RTCIceCandidateInit): Promise<void> {
+    return this.enqueueSignal(async () => {
+      if (!this.pc || this.channelId !== channelId || !candidate?.candidate) return;
+      if (!this.remoteDescSet) {
+        this.pendingCandidates.push(candidate);
+        return;
+      }
+      await this.pc.addIceCandidate(candidate).catch(() => undefined);
+    });
   }
 
   removeRemotePeer(userId: string) {
@@ -360,6 +378,7 @@ export class SfuTransport implements TransportAdapter {
     this.localSender = null;
     this.pendingCandidates = [];
     this.remoteDescSet = false;
+    this.sigQueue = Promise.resolve();
     if (this.pc) {
       const pc = this.pc;
       this.pc = null;
